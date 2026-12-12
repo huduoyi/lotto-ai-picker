@@ -157,12 +157,30 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     <div class="controls">
       <div class="field"><label>选号算法</label>
         <select id="algo">
-          <option value="ai">🤖 AI 综合（热号+遗漏+邻号）</option>
-          <option value="hot">🔥 热号优先</option>
-          <option value="cold">❄️ 冷号回补（遗漏加权）</option>
-          <option value="markov">🔗 邻号联动（跟随上期）</option>
-          <option value="balanced">⚖️ 均衡随机</option>
-          <option value="random">🎲 纯随机机选</option>
+          <optgroup label="经典统计与趋势">
+            <option value="hot">🔥 热号优先</option>
+            <option value="cold">❄️ 冷号回补（遗漏加权）</option>
+            <option value="markov">🔗 邻号联动（跟随上期）</option>
+            <option value="meanrev">📉 均值回归（偏离度修正）</option>
+            <option value="road012">🛤️ 012路均衡（除3余数）</option>
+            <option value="ac">🧮 AC值优化（算术复杂性）</option>
+          </optgroup>
+          <optgroup label="机器学习 / 深度学习风格">
+            <option value="mlscore">🏷️ 多标签分类评分</option>
+            <option value="transformer">🤖 Transformer 自注意力</option>
+            <option value="fusion">🧬 VAE+GAN+Transformer 三模型融合</option>
+          </optgroup>
+          <optgroup label="相似性匹配">
+            <option value="similar">📐 历史相似期匹配</option>
+          </optgroup>
+          <optgroup label="组合与覆盖优化（不猜号）">
+            <option value="coverage">🕸️ 多注覆盖最大化</option>
+          </optgroup>
+          <optgroup label="基础">
+            <option value="ai" selected>⭐ AI 综合（热号+遗漏+邻号）</option>
+            <option value="balanced">⚖️ 均衡随机</option>
+            <option value="random">🎲 纯随机机选</option>
+          </optgroup>
         </select>
       </div>
       <div class="field"><label>统计窗口（期）</label>
@@ -178,6 +196,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
       </div>
       <button class="btn-main" onclick="generate()">立即选号</button>
     </div>
+    <div class="muted" style="margin:-6px 0 12px">说明：ML / Transformer / VAE-GAN 为浏览器内的「风格化实现」（自注意力加权、多标签评分、潜空间采样+判别器过滤），非训练模型；彩票为独立随机事件，算法仅供娱乐参考。</div>
     <div class="filterbox" id="filterbox">
       <div class="controls" style="margin-bottom:0">
         <div class="field"><label>主区和值下限</label><input type="number" id="fSumMin"></div>
@@ -313,32 +332,119 @@ function sumPercentile(g, lo, hi){
   return [q(lo), q(hi)];
 }
 
+/* ================= 特征工程（ML / 相似性 / 生成式共用） ================= */
+function drawFeatures(r, cfg){
+  const m=r[cfg.mainKey];
+  const diffs=new Set();
+  for(let i=0;i<m.length;i++) for(let j=i+1;j<m.length;j++) diffs.add(m[j]-m[i]);
+  return { sum:m.reduce((a,b)=>a+b,0), odd:m.filter(n=>n%2).length,
+           span:m[m.length-1]-m[0], big:m.filter(n=>n>cfg.mainMax/2).length,
+           ac:diffs.size-(m.length-1) };
+}
+function featDist(a,b){
+  return Math.abs(a.sum-b.sum)/60 + Math.abs(a.odd-b.odd)/2 + Math.abs(a.span-b.span)/20
+       + Math.abs(a.big-b.big)/2 + Math.abs(a.ac-b.ac)/6;
+}
+function percentile(arr,p){ const s=arr.slice().sort((a,b)=>a-b); return s[Math.min(s.length-1,Math.floor(p*s.length))]; }
+
 /* ================= 选号算法 ================= */
 function buildWeights(g, mode, windowN, offset=0){
   const cfg = GAMES[g];
   const {fm, fs} = freqMap(g, windowN, offset);
   const {om, os} = omission(g, offset);
   const last = cfg.data[offset];
+  const data = cfg.data.slice(offset);
   const maxF = Math.max(...fm.slice(1),1), maxO = Math.max(...om.slice(1),1);
   const maxFs = Math.max(...fs.slice(1),1), maxOs = Math.max(...os.slice(1),1);
-  const mk = (max, fArr, oArr, mF, mO, lastArr) => {
+  const exM = new Array(cfg.mainMax+1).fill(0), exS = new Array(cfg.subMax+1).fill(0);
+  const seqLen = Math.min(30, data.length-1);
+
+  // ① 均值回归：长期期望频率 - 近期实际频率，偏低者加权
+  if(mode==='meanrev'){
+    const longN=Math.min(data.length,100);
+    const {fm:fl}=freqMap(g,longN,offset);
+    for(let i=1;i<=cfg.mainMax;i++) exM[i]=Math.max(0, fl[i]/longN - fm[i]/windowN)*20;
+  }
+  // ② 012路均衡：除3余数分布偏低的路加权
+  if(mode==='road012'){
+    const cnt=[0,0,0];
+    for(let i=1;i<=cfg.mainMax;i++) cnt[i%3]+=fm[i];
+    const avg=(cnt[0]+cnt[1]+cnt[2])/3 || 1;
+    for(let i=1;i<=cfg.mainMax;i++) exM[i]=Math.max(0,avg-cnt[i%3])/avg*2;
+  }
+  // ③ 多标签分类评分：每个号码视为一个二类标签，多窗口特征 → sigmoid 打分
+  if(mode==='mlscore'||mode==='fusion'){
+    const {fm:f10}=freqMap(g,10,offset), {fm:f30}=freqMap(g,30,offset), {fs:s10}=freqMap(g,10,offset);
+    for(let i=1;i<=cfg.mainMax;i++){
+      const x=2.0*(f30[i]/30)+1.5*(f10[i]/10)+1.2*(om[i]/maxO)-1.0*(fm[i]/maxF)-1.5;
+      exM[i]=2.5/(1+Math.exp(-x));
+    }
+    for(let i=1;i<=cfg.subMax;i++){
+      const x=2*(s10[i]/10)+1.2*(os[i]/maxOs)-1.5;
+      exS[i]=2/(1+Math.exp(-x));
+    }
+  }
+  // ④ Transformer 自注意力：query=最近一期特征，key=历史各期特征，softmax(相似度×位置衰减)
+  if(mode==='transformer'||mode==='fusion'){
+    const q=drawFeatures(data[0],cfg), attn=[];
+    let tot=0;
+    for(let i=1;i<=seqLen;i++){
+      const a=Math.exp(-2*featDist(q,drawFeatures(data[i],cfg)))*Math.exp(-i/seqLen*1.5);
+      attn.push(a); tot+=a;
+    }
+    for(let k=1;k<=seqLen;k++){
+      const a=attn[k-1]/(tot||1);
+      data[k][cfg.mainKey].forEach(n=>exM[n]+=a*8);
+      data[k][cfg.subKey].forEach(n=>exS[n]+=a*4);
+    }
+  }
+  // ⑤ 历史相似期匹配：找特征最相似的 6 期，看它们"下一期"出现的号
+  if(mode==='similar'){
+    const q=drawFeatures(data[0],cfg), sims=[];
+    for(let i=2;i<data.length-1;i++) sims.push([i,featDist(q,drawFeatures(data[i],cfg))]);
+    sims.sort((a,b)=>a[1]-b[1]);
+    sims.slice(0,6).forEach(([i],rank)=>{
+      const w=1/(rank+1);
+      data[i-1][cfg.mainKey].forEach(n=>exM[n]+=w*3);
+      data[i-1][cfg.subKey].forEach(n=>exS[n]+=w*1.5);
+    });
+  }
+  // ⑥ 生成式融合：VAE 潜空间平滑先验 + 随机扰动，叠加到 ML / Transformer 分数上
+  if(mode==='fusion'){
+    for(let i=1;i<=cfg.mainMax;i++) exM[i]=exM[i]*0.6+0.4*Math.abs(0.5+0.5*Math.sin(i*1.7))+0.3*Math.random();
+    for(let i=1;i<=cfg.subMax;i++) exS[i]=exS[i]*0.6+0.2*Math.random();
+  }
+
+  const mk = (max, fArr, oArr, mF, mO, lastArr, extra) => {
     const w = new Array(max+1).fill(1);
     for(let i=1;i<=max;i++){
       const f = fArr[i]/mF, o = oArr[i]/mO;
-      let bonus = 0;
-      if(mode==='hot') bonus = 3*f;
-      else if(mode==='cold') bonus = 3*o;
-      else if(mode==='markov'){ bonus = 0.6*f; lastArr.forEach(n=>{ if(Math.abs(n-i)<=2) bonus+=1.5; }); }
-      else if(mode==='ai'){ bonus = 1.6*f + 1.2*o; lastArr.forEach(n=>{ if(Math.abs(n-i)<=2) bonus+=0.8; }); }
-      else if(mode==='balanced'){ bonus = 0.8*f + 0.5*o; }
-      w[i] = 1 + bonus;
+      let bonus = extra[i]||0;
+      if(mode==='hot') bonus += 3*f;
+      else if(mode==='cold') bonus += 3*o;
+      else if(mode==='markov'){ bonus += 0.6*f; lastArr.forEach(n=>{ if(Math.abs(n-i)<=2) bonus+=1.5; }); }
+      else if(mode==='ai'){ bonus += 1.6*f + 1.2*o; lastArr.forEach(n=>{ if(Math.abs(n-i)<=2) bonus+=0.8; }); }
+      else if(mode==='balanced') bonus += 0.8*f + 0.5*o;
+      else if(mode==='coverage') bonus += 0.3*f;  // 覆盖优化不猜号，只做微弱倾向
+      else bonus += 0.5*f;                         // 其余算法叠加轻微趋势项
+      w[i] = 1 + Math.max(0, bonus);
     }
     return w;
   };
   return {
-    wm: mk(cfg.mainMax, fm, om, maxF, maxO, last[cfg.mainKey]),
-    ws: mk(cfg.subMax, fs, os, maxFs, maxOs, last[cfg.subKey])
+    wm: mk(cfg.mainMax, fm, om, maxF, maxO, last[cfg.mainKey], exM),
+    ws: mk(cfg.subMax, fs, os, maxFs, maxOs, last[cfg.subKey], exS)
   };
+}
+// 算法专属质量约束：AC值优化 / GAN 判别器过滤
+function qualityFilter(g, mode, main, offset){
+  const cfg=GAMES[g];
+  if(mode!=='ac' && mode!=='fusion') return true;
+  const f=drawFeatures({[cfg.mainKey]:main},cfg);
+  const hist=cfg.data.slice(offset,offset+100).map(r=>drawFeatures(r,cfg));
+  const chk=(key,lo,hi)=>{ const a=hist.map(x=>x[key]); return f[key]>=percentile(a,lo)&&f[key]<=percentile(a,hi); };
+  if(mode==='ac') return chk('ac',0.25,0.8);
+  return chk('sum',0.05,0.95)&&chk('odd',0.05,0.95)&&chk('span',0.05,0.95)&&chk('ac',0.05,0.95);
 }
 function weightedSample(weights, count, uniform){
   const picked=[], w=weights.slice();
@@ -384,9 +490,14 @@ function makePick(g, mode, windowN, offset, filt){
   const {wm, ws} = buildWeights(g, mode, windowN, offset);
   let main, tries=0;
   do { main = weightedSample(wm, cfg.mainCount, uniform); tries++; }
-  while(filt && !passFilter(main, g, filt) && tries<300);
+  while(( (filt && !passFilter(main, g, filt)) || !qualityFilter(g, mode, main, offset) ) && tries<300);
   const sub = weightedSample(ws, cfg.subCount, uniform);
   return {main, sub};
+}
+// 组合覆盖优化：每注与已选注的最小"距离"最大化（重号最少）
+function overlapDist(a,b,cfg){
+  const shared = a.main.filter(n=>b.main.includes(n)).length + a.sub.filter(n=>b.sub.includes(n)).length;
+  return cfg.mainCount+cfg.subCount - shared;
 }
 
 /* ================= 渲染：选号 ================= */
@@ -400,16 +511,30 @@ function generate(){
   const cfg = GAMES[game];
   const mode=$('algo').value, windowN=+$('window').value, count=Math.min(20,Math.max(1,+$('pickCount').value||1));
   const filt = $('filterbox').classList.contains('open') ? readFilters(game) : null;
-  let html='';
-  for(let i=0;i<count;i++){
-    const p = makePick(game, mode, windowN, 0, filt);
+  let list=[];
+  if(mode==='coverage' && count>1){
+    // 贪心覆盖：每注从候选池中挑"与已选注最小距离"最大的一组
+    for(let i=0;i<count;i++){
+      let best=null, bestScore=-1;
+      for(let t=0;t<60;t++){
+        const cand=makePick(game,'coverage',windowN,0,filt);
+        const score = list.length ? Math.min(...list.map(p=>overlapDist(cand,p,cfg))) + Math.random()*0.01 : Math.random();
+        if(score>bestScore){ bestScore=score; best=cand; }
+      }
+      list.push(best);
+    }
+  } else {
+    for(let i=0;i<count;i++) list.push(makePick(game, mode, windowN, 0, filt));
+  }
+  let html = mode==='coverage'&&count>1 ? `<div class="muted" style="padding:4px 0 8px">覆盖优化已启用：${count} 注之间尽量减少重号，覆盖更多号码组合。</div>` : '';
+  list.forEach((p,i)=>{
     const sum=p.main.reduce((a,b)=>a+b,0), odd=p.main.filter(n=>n%2).length;
     html += `<div class="pick-row">
       <b class="muted">#${i+1}</b> ${ballsHTML(p.main,p.sub)}
       <span class="pick-info">和值${sum} · 奇偶${odd}:${p.main.length-odd} · 跨度${p.main[p.main.length-1]-p.main[0]}</span>
       <span class="pick-actions"><button class="btn-ghost btn-sm" onclick='savePick(${JSON.stringify(p.main)},${JSON.stringify(p.sub)})'>收藏</button></span>
     </div>`;
-  }
+  });
   $('picks').innerHTML = html;
 }
 
@@ -467,11 +592,13 @@ function renderSaved(){
   }).join('');
 }
 
-/* ================= 历史开奖 ================= */
+/* ================= 历史开奖（折叠） ================= */
+let histExpanded = false;
 function renderHistory(){
   const cfg = GAMES[game];
   const n = +$('histCount').value;
-  $('history').innerHTML = cfg.data.slice(0, n).map(r=>{
+  const shown = histExpanded ? n : Math.min(10, n);
+  $('history').innerHTML = cfg.data.slice(0, shown).map(r=>{
     const sum = r[cfg.mainKey].reduce((a,b)=>a+b,0);
     const odd = r[cfg.mainKey].filter(x=>x%2).length;
     return `<div class="pick-row">
@@ -479,7 +606,10 @@ function renderHistory(){
       ${ballsHTML(r[cfg.mainKey], r[cfg.subKey], true)}
       <span class="pick-info">${r.date} · 和值${sum} · 奇偶${odd}:${r[cfg.mainKey].length-odd}</span>
     </div>`;
-  }).join('');
+  }).join('') + (n>10 ? `<div style="text-align:center;padding:10px 0 2px">
+    <button class="btn-ghost btn-sm" onclick="histExpanded=!histExpanded;renderHistory()">
+      ${histExpanded ? '收起 ▴' : '展开全部 '+n+' 期 ▾'}</button>
+    <span class="muted" style="margin-left:8px">已显示 ${shown} / ${n} 期</span></div>` : '');
 }
 
 /* ================= 统计渲染 ================= */

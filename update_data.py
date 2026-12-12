@@ -22,7 +22,7 @@ def main():
         "https://www.cwl.gov.cn/")["result"]
     ssq = [{"code": r["code"], "date": r["date"][:10],
             "red": [int(x) for x in r["red"].split(",")],
-            "blue": int(r["blue"])} for r in ssq_raw]
+            "blue": [int(r["blue"])]} for r in ssq_raw]
 
     # 大乐透（体彩官方接口）
     dlt_raw = fetch(
