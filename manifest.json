@@ -1,0 +1,16 @@
+{
+  "name": "AI 智选 · 双色球大乐透选号助手",
+  "short_name": "AI智选",
+  "description": "基于近100期真实开奖数据的选号工具：冷热分析、遗漏回补、组合过滤、历史回测、复式胆拖计算",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#c1121f",
+  "theme_color": "#c1121f",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

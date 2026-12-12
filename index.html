@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#c1121f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AI智选">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>AI 智选 · 双色球 / 大乐透选号助手</title>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+<script src="data.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
+</script>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  :root {
+    --red:#e63946; --blue:#3a86ff; --bg:#f4f5f7; --card:#ffffff;
+    --ink:#1f2329; --sub:#6b7280; --line:#e5e7eb; --accent:#e63946;
+  }
+  body { font-family:"Microsoft YaHei","PingFang SC",sans-serif; background:var(--bg); color:var(--ink); padding-bottom:60px; }
+  header { background:linear-gradient(135deg,#c1121f,#e63946); color:#fff; padding:22px 20px 18px; }
+  header h1 { font-size:22px; letter-spacing:1px; }
+  header p { font-size:12px; opacity:.85; margin-top:6px; }
+  .wrap { max-width:1060px; margin:0 auto; padding:0 14px; }
+  .tabs { display:flex; gap:10px; margin:-14px auto 16px; max-width:1060px; padding:0 14px; }
+  .tab { flex:1; text-align:center; background:#fff; border-radius:12px; padding:12px; cursor:pointer;
+         font-size:15px; font-weight:700; color:var(--sub); box-shadow:0 2px 8px rgba(0,0,0,.06); transition:.2s; }
+  .tab.active { color:#fff; background:linear-gradient(135deg,#c1121f,#e63946); }
+  .card { background:var(--card); border-radius:14px; padding:18px; margin-bottom:16px; box-shadow:0 2px 8px rgba(0,0,0,.05); }
+  .card h2 { font-size:16px; margin-bottom:12px; display:flex; align-items:center; gap:8px; }
+  .card h2::before { content:""; width:4px; height:16px; background:var(--accent); border-radius:2px; }
+  .card h2 .extra { font-size:12px; color:var(--sub); font-weight:400; margin-left:auto; }
+  .ball { display:inline-flex; align-items:center; justify-content:center; border-radius:50%;
+          width:32px; height:32px; font-weight:700; font-size:14px; color:#fff; margin:2px; }
+  .ball.r { background:radial-gradient(circle at 30% 30%,#ff6b74,#c1121f); }
+  .ball.b { background:radial-gradient(circle at 30% 30%,#6ea8ff,#1d5fd6); }
+  .ball.sm { width:24px; height:24px; font-size:12px; margin:1px; }
+  .muted { color:var(--sub); font-size:12px; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:14px; }
+  .field label { display:block; font-size:12px; color:var(--sub); margin-bottom:4px; }
+  select, input[type=number] { padding:7px 10px; border:1px solid var(--line); border-radius:8px; font-size:13px; background:#fff; }
+  input[type=number] { width:72px; }
+  button { border:none; border-radius:8px; padding:9px 18px; font-size:14px; cursor:pointer; transition:.15s; }
+  .btn-main { background:linear-gradient(135deg,#c1121f,#e63946); color:#fff; font-weight:700; }
+  .btn-main:hover { filter:brightness(1.1); }
+  .btn-ghost { background:#f1f2f4; color:var(--ink); }
+  .btn-ghost:hover { background:#e5e7eb; }
+  .btn-sm { padding:5px 10px; font-size:12px; }
+  .filterbox { background:#fafbfc; border:1px dashed var(--line); border-radius:10px; padding:12px; margin-bottom:14px; display:none; }
+  .filterbox.open { display:block; }
+  .pick-row { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:10px 0; border-bottom:1px solid var(--line); }
+  .pick-row:last-child { border-bottom:none; }
+  .pick-info { font-size:11px; color:var(--sub); margin-left:6px; }
+  .pick-actions { margin-left:auto; display:flex; gap:6px; }
+  .hotbar { display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:12px; }
+  .hotbar .num { width:26px; font-weight:700; text-align:center; border-radius:6px; padding:2px 0; color:#fff; }
+  .hotbar .track { flex:1; background:#f1f2f4; border-radius:6px; height:16px; position:relative; }
+  .hotbar .fill { height:100%; border-radius:6px; }
+  .hotbar .val { width:56px; color:var(--sub); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:760px){
+    .grid2 { grid-template-columns:1fr; }
+    header h1 { font-size:18px; }
+    .card { padding:14px; border-radius:12px; }
+    .ball { width:28px; height:28px; font-size:13px; }
+    .ballgrid .gb { width:34px; height:34px; font-size:13px; }
+    .controls { gap:8px; }
+    .pick-actions { margin-left:0; width:100%; }
+  }
+  .stat-pill { display:inline-block; background:#f6f7f9; border-radius:8px; padding:8px 12px; margin:3px; font-size:12px; }
+  .stat-pill b { color:var(--accent); }
+  table.trend { border-collapse:collapse; width:100%; font-size:10px; text-align:center; }
+  table.trend th { background:#fafbfc; color:var(--sub); padding:4px 0; font-weight:400; position:sticky; top:0; }
+  table.trend td { padding:2px 0; border-bottom:1px solid #f3f4f6; color:#c3c7cd; }
+  table.trend td.hit-r { background:var(--red); color:#fff; border-radius:4px; font-weight:700; }
+  table.trend td.hit-b { background:var(--blue); color:#fff; border-radius:4px; font-weight:700; }
+  .trend-scroll { overflow-x:auto; }
+  .trend-scroll table { min-width:720px; }
+  .tag { display:inline-block; font-size:11px; border-radius:6px; padding:2px 8px; margin-left:6px; }
+  .tag.win { background:#fff3f3; color:#c1121f; border:1px solid #f5c2c7; }
+  .tag.nowin { background:#f1f2f4; color:var(--sub); }
+  .bt-table { width:100%; border-collapse:collapse; font-size:13px; }
+  .bt-table th, .bt-table td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:center; }
+  .bt-table th { background:#fafbfc; color:var(--sub); font-weight:400; font-size:12px; }
+  footer { text-align:center; color:var(--sub); font-size:12px; margin-top:20px; line-height:1.8; }
+  .empty { text-align:center; color:var(--sub); font-size:13px; padding:20px 0; }
+  .sec-toggle { font-size:12px; color:var(--blue); cursor:pointer; margin-left:auto; }
+  .ballgrid { display:flex; flex-wrap:wrap; gap:5px; margin:8px 0 4px; }
+  .ballgrid .gb { width:30px; height:30px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
+                  font-size:12px; font-weight:700; cursor:pointer; background:#f1f2f4; color:var(--sub); user-select:none; transition:.1s; }
+  .ballgrid .gb:hover { transform:scale(1.1); }
+  .ballgrid .gb.sel { color:#fff; }
+  .ballgrid .gb.sel.r { background:var(--red); }
+  .ballgrid .gb.sel.b { background:var(--blue); }
+  .ballgrid .gb.dan { color:#fff; background:#b45309; }
+  .ballgrid .gb.tuo.r { background:#f4a7ad; color:#7f1d1d; }
+  .ballgrid .gb.tuo.b { background:#a8c8f8; color:#1e3a8a; }
+  .mode-pills { display:inline-flex; background:#f1f2f4; border-radius:10px; padding:3px; margin-bottom:6px; }
+  .mode-pills span { padding:6px 16px; font-size:13px; border-radius:8px; cursor:pointer; color:var(--sub); }
+  .mode-pills span.on { background:#fff; color:var(--ink); font-weight:700; box-shadow:0 1px 4px rgba(0,0,0,.08); }
+  .comp-summary { background:#fafbfc; border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:10px 0; font-size:14px; }
+  .comp-summary b { color:var(--accent); font-size:18px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>🎯 AI 智选 · 双色球 / 大乐透选号助手</h1>
+    <p>基于近 100 期真实开奖数据 · 冷热分析 · 遗漏回补 · 邻号联动 · 组合过滤 · 历史回测</p>
+  </div>
+</header>
+
+<div class="tabs">
+  <div class="tab active" id="tab-ssq" onclick="switchGame('ssq')">双色球</div>
+  <div class="tab" id="tab-dlt" onclick="switchGame('dlt')">超级大乐透</div>
+</div>
+
+<div class="wrap">
+
+  <!-- 最新开奖 -->
+  <div class="card">
+    <h2>最新开奖 <span class="extra" id="latest-date"></span>
+      <span class="sec-toggle" onclick="document.getElementById('history-card').scrollIntoView({behavior:'smooth'})">查看往期 ▾</span></h2>
+    <div id="latest-balls"></div>
+    <div class="muted" id="next-draw" style="margin-top:8px"></div>
+  </div>
+
+  <!-- 历史开奖 -->
+  <div class="card" id="history-card">
+    <h2>历史开奖
+      <span class="extra">
+        查看
+        <select id="histCount" onchange="renderHistory()" style="margin:0 4px">
+          <option value="10">近 10 期</option>
+          <option value="20" selected>近 20 期</option>
+          <option value="30">近 30 期</option>
+          <option value="50">近 50 期</option>
+          <option value="100">近 100 期</option>
+        </select>
+      </span>
+    </h2>
+    <div id="history"></div>
+  </div>
+
+  <!-- 智能选号 -->
+  <div class="card">
+    <h2>智能选号 <span class="sec-toggle" onclick="document.getElementById('filterbox').classList.toggle('open')">组合过滤器 ▾</span></h2>
+    <div class="controls">
+      <div class="field"><label>选号算法</label>
+        <select id="algo">
+          <option value="ai">🤖 AI 综合（热号+遗漏+邻号）</option>
+          <option value="hot">🔥 热号优先</option>
+          <option value="cold">❄️ 冷号回补（遗漏加权）</option>
+          <option value="markov">🔗 邻号联动（跟随上期）</option>
+          <option value="balanced">⚖️ 均衡随机</option>
+          <option value="random">🎲 纯随机机选</option>
+        </select>
+      </div>
+      <div class="field"><label>统计窗口（期）</label>
+        <select id="window">
+          <option value="20">近 20 期</option>
+          <option value="30" selected>近 30 期</option>
+          <option value="50">近 50 期</option>
+          <option value="100">近 100 期</option>
+        </select>
+      </div>
+      <div class="field"><label>生成注数</label>
+        <input type="number" id="pickCount" value="5" min="1" max="20">
+      </div>
+      <button class="btn-main" onclick="generate()">立即选号</button>
+    </div>
+    <div class="filterbox" id="filterbox">
+      <div class="controls" style="margin-bottom:0">
+        <div class="field"><label>主区和值下限</label><input type="number" id="fSumMin"></div>
+        <div class="field"><label>主区和值上限</label><input type="number" id="fSumMax"></div>
+        <div class="field"><label>奇数个数 ≥</label><input type="number" id="fOddMin" value="1" min="0"></div>
+        <div class="field"><label>奇数个数 ≤</label><input type="number" id="fOddMax" value="5" min="0"></div>
+        <div class="field"><label>最大连号长度 ≤</label><input type="number" id="fMaxCons" value="3" min="1" max="6"></div>
+        <div class="field" style="align-self:center"><label style="display:inline"><input type="checkbox" id="fNoHist" checked> 排除历史已开过的组合</label></div>
+      </div>
+      <div class="muted" style="margin-top:8px">提示：和值范围已按历史 10%~90% 分位自动填入，可自行调整。</div>
+    </div>
+    <div id="picks"></div>
+  </div>
+
+  <!-- 复式/胆拖计算器 -->
+  <div class="card">
+    <h2>复式 / 胆拖计算器 <span class="extra">点选号码球，实时计算注数与金额</span></h2>
+    <div class="mode-pills">
+      <span id="mode-fushi" class="on" onclick="setCompMode('fushi')">复式投注</span>
+      <span id="mode-dantuo" onclick="setCompMode('dantuo')">胆拖投注</span>
+    </div>
+    <div class="muted" id="comp-hint" style="margin-bottom:6px">复式：主区选超过 <span class="mc"></span> 个、副区选超过 <span class="sc"></span> 个即构成复式。</div>
+    <div class="muted" style="margin-top:8px" id="comp-main-label"></div>
+    <div class="ballgrid" id="grid-main"></div>
+    <div class="muted" style="margin-top:10px" id="comp-sub-label"></div>
+    <div class="ballgrid" id="grid-sub"></div>
+    <div style="margin-top:10px; display:none" id="zhuijia-row">
+      <label class="muted"><input type="checkbox" id="zhuijia" onchange="renderComp()"> 追加投注（大乐透，每注 3 元）</label>
+    </div>
+    <div class="comp-summary" id="comp-summary">请选择号码</div>
+    <div class="controls" style="margin-bottom:0">
+      <button class="btn-main" onclick="genCombos()">生成号码</button>
+      <button class="btn-ghost" onclick="clearComp()">清空选择</button>
+      <span class="muted" style="align-self:center">组合 ≤200 注时全部列出，超出则随机抽取 20 注</span>
+    </div>
+    <div id="comp-result"></div>
+  </div>
+
+  <!-- 统计分析 -->
+  <div class="card">
+    <h2>冷热号统计 <span class="extra" id="stat-window-label"></span></h2>
+    <div class="grid2">
+      <div>
+        <div class="muted" style="margin-bottom:8px" id="hot-main-title"></div>
+        <div id="hot-main"></div>
+        <div class="muted" style="margin:14px 0 8px" id="hot-sub-title"></div>
+        <div id="hot-sub"></div>
+      </div>
+      <div>
+        <div class="muted" style="margin-bottom:8px" id="cold-main-title"></div>
+        <div id="cold-main"></div>
+        <div class="muted" style="margin:14px 0 8px">号码属性分布（最近一期对比历史均值）</div>
+        <div id="attr-stats"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 遗漏值 -->
+  <div class="card">
+    <h2>当前遗漏榜 <span class="extra">号码连续未出现的期数，越大越"冷"</span></h2>
+    <div class="grid2">
+      <div><div class="muted" style="margin-bottom:8px" id="omit-main-title"></div><div id="omit-main"></div></div>
+      <div><div class="muted" style="margin-bottom:8px" id="omit-sub-title"></div><div id="omit-sub"></div></div>
+    </div>
+  </div>
+
+  <!-- 走势图 -->
+  <div class="card">
+    <h2>走势图 <span class="extra">近 30 期 · 格内数字为遗漏期数</span></h2>
+    <div class="trend-scroll" id="trend"></div>
+  </div>
+
+  <!-- 回测 -->
+  <div class="card">
+    <h2>回测实验室 <span class="extra">用算法对历史期数模拟选号，检验真实命中率</span></h2>
+    <div class="controls">
+      <div class="field"><label>回测期数</label><input type="number" id="btPeriods" value="50" min="10" max="99"></div>
+      <div class="field"><label>每期模拟注数</label><input type="number" id="btBets" value="5" min="1" max="20"></div>
+      <button class="btn-main" onclick="runBacktest()">开始回测</button>
+    </div>
+    <div id="bt-result" class="empty">回测会用"该期之前的数据"生成号码再与该期开奖对比，能直观看到算法的真实表现。</div>
+  </div>
+
+  <!-- 我的收藏 -->
+  <div class="card">
+    <h2>我的号码 <span class="extra">保存在本机浏览器，可一键核对中奖情况</span></h2>
+    <div id="saved" class="empty">暂无收藏，选号后点击"收藏"即可保存到这里。</div>
+  </div>
+
+</div>
+
+<footer>
+  ⚠️ 理性购彩提示：彩票开奖为独立随机事件，任何算法都无法预测中奖号码。<br>
+  本工具仅用于数据统计与娱乐参考，请量力而行，切勿沉迷。数据来源于官方公开开奖信息（近100期）。
+</footer>
+
+<script>
+/* ================= 游戏配置 ================= */
+const GAMES = {
+  ssq: { name:'双色球', mainName:'红球', subName:'蓝球', mainMax:33, subMax:16, mainCount:6, subCount:1,
+         data:SSQ_DATA, mainKey:'red', subKey:'blue', drawDays:[2,4,0] },
+  dlt: { name:'大乐透', mainName:'前区', subName:'后区', mainMax:35, subMax:12, mainCount:5, subCount:2,
+         data:DLT_DATA, mainKey:'front', subKey:'back', drawDays:[1,3,6] }
+};
+let game = 'ssq';
+const pad = n => String(n).padStart(2,'0');
+const $ = id => document.getElementById(id);
+
+/* ================= 统计计算 ================= */
+function freqMap(g, windowN, offset=0){
+  const cfg = GAMES[g];
+  const fm = new Array(cfg.mainMax+1).fill(0), fs = new Array(cfg.subMax+1).fill(0);
+  const rows = cfg.data.slice(offset, offset+windowN);
+  rows.forEach(r => { r[cfg.mainKey].forEach(n=>fm[n]++); r[cfg.subKey].forEach(n=>fs[n]++); });
+  return {fm, fs, rows};
+}
+function omission(g, offset=0){
+  const cfg = GAMES[g];
+  const om = new Array(cfg.mainMax+1).fill(null), os = new Array(cfg.subMax+1).fill(null);
+  const data = cfg.data.slice(offset);
+  for(let i=0;i<data.length;i++){
+    data[i][cfg.mainKey].forEach(n=>{ if(om[n]===null) om[n]=i; });
+    data[i][cfg.subKey].forEach(n=>{ if(os[n]===null) os[n]=i; });
+  }
+  for(let i=1;i<om.length;i++) if(om[i]===null) om[i]=data.length;
+  for(let i=1;i<os.length;i++) if(os[i]===null) os[i]=data.length;
+  return {om, os};
+}
+function sumPercentile(g, lo, hi){
+  const cfg = GAMES[g];
+  const sums = cfg.data.map(r => r[cfg.mainKey].reduce((a,b)=>a+b,0)).sort((a,b)=>a-b);
+  const q = p => sums[Math.min(sums.length-1, Math.floor(p*sums.length))];
+  return [q(lo), q(hi)];
+}
+
+/* ================= 选号算法 ================= */
+function buildWeights(g, mode, windowN, offset=0){
+  const cfg = GAMES[g];
+  const {fm, fs} = freqMap(g, windowN, offset);
+  const {om, os} = omission(g, offset);
+  const last = cfg.data[offset];
+  const maxF = Math.max(...fm.slice(1),1), maxO = Math.max(...om.slice(1),1);
+  const maxFs = Math.max(...fs.slice(1),1), maxOs = Math.max(...os.slice(1),1);
+  const mk = (max, fArr, oArr, mF, mO, lastArr) => {
+    const w = new Array(max+1).fill(1);
+    for(let i=1;i<=max;i++){
+      const f = fArr[i]/mF, o = oArr[i]/mO;
+      let bonus = 0;
+      if(mode==='hot') bonus = 3*f;
+      else if(mode==='cold') bonus = 3*o;
+      else if(mode==='markov'){ bonus = 0.6*f; lastArr.forEach(n=>{ if(Math.abs(n-i)<=2) bonus+=1.5; }); }
+      else if(mode==='ai'){ bonus = 1.6*f + 1.2*o; lastArr.forEach(n=>{ if(Math.abs(n-i)<=2) bonus+=0.8; }); }
+      else if(mode==='balanced'){ bonus = 0.8*f + 0.5*o; }
+      w[i] = 1 + bonus;
+    }
+    return w;
+  };
+  return {
+    wm: mk(cfg.mainMax, fm, om, maxF, maxO, last[cfg.mainKey]),
+    ws: mk(cfg.subMax, fs, os, maxFs, maxOs, last[cfg.subKey])
+  };
+}
+function weightedSample(weights, count, uniform){
+  const picked=[], w=weights.slice();
+  if(uniform) w.fill(1), w[0]=0;
+  for(let k=0;k<count;k++){
+    let total=0; for(let i=1;i<w.length;i++) total+=w[i];
+    let r=Math.random()*total, acc=0, chosen=-1;
+    for(let i=1;i<w.length;i++){ acc+=w[i]; if(r<acc){chosen=i;break;} }
+    if(chosen<0){ for(let i=w.length-1;i>=1;i--) if(w[i]>0){chosen=i;break;} }
+    picked.push(chosen); w[chosen]=0;
+  }
+  return picked.sort((a,b)=>a-b);
+}
+function maxConsecutive(arr){
+  let m=1,c=1;
+  for(let i=1;i<arr.length;i++){ c = arr[i]===arr[i-1]+1 ? c+1 : 1; m=Math.max(m,c); }
+  return m;
+}
+function passFilter(main, g, filt){
+  const cfg = GAMES[g];
+  const sum = main.reduce((a,b)=>a+b,0);
+  const odd = main.filter(n=>n%2===1).length;
+  if(sum<filt.sumMin||sum>filt.sumMax) return false;
+  if(odd<filt.oddMin||odd>filt.oddMax) return false;
+  if(maxConsecutive(main)>filt.maxCons) return false;
+  if(filt.noHist){
+    const key = main.join(',');
+    for(const r of cfg.data){ if(r[cfg.mainKey].join(',')===key) return false; }
+  }
+  return true;
+}
+function readFilters(g){
+  const [dLo,dHi] = sumPercentile(g,0.1,0.9);
+  if(!$('fSumMin').value) $('fSumMin').value=dLo;
+  if(!$('fSumMax').value) $('fSumMax').value=dHi;
+  return { sumMin:+$('fSumMin').value||0, sumMax:+$('fSumMax').value||999,
+           oddMin:+$('fOddMin').value||0, oddMax:+$('fOddMax').value||99,
+           maxCons:+$('fMaxCons').value||9, noHist:$('fNoHist').checked };
+}
+function makePick(g, mode, windowN, offset, filt){
+  const cfg = GAMES[g];
+  const uniform = (mode==='random');
+  const {wm, ws} = buildWeights(g, mode, windowN, offset);
+  let main, tries=0;
+  do { main = weightedSample(wm, cfg.mainCount, uniform); tries++; }
+  while(filt && !passFilter(main, g, filt) && tries<300);
+  const sub = weightedSample(ws, cfg.subCount, uniform);
+  return {main, sub};
+}
+
+/* ================= 渲染：选号 ================= */
+function ballsHTML(main, sub, sm){
+  const cfg = GAMES[game];
+  return main.map(n=>`<span class="ball r${sm?' sm':''}">${pad(n)}</span>`).join('') +
+         '<span style="display:inline-block;width:8px"></span>' +
+         sub.map(n=>`<span class="ball b${sm?' sm':''}">${pad(n)}</span>`).join('');
+}
+function generate(){
+  const cfg = GAMES[game];
+  const mode=$('algo').value, windowN=+$('window').value, count=Math.min(20,Math.max(1,+$('pickCount').value||1));
+  const filt = $('filterbox').classList.contains('open') ? readFilters(game) : null;
+  let html='';
+  for(let i=0;i<count;i++){
+    const p = makePick(game, mode, windowN, 0, filt);
+    const sum=p.main.reduce((a,b)=>a+b,0), odd=p.main.filter(n=>n%2).length;
+    html += `<div class="pick-row">
+      <b class="muted">#${i+1}</b> ${ballsHTML(p.main,p.sub)}
+      <span class="pick-info">和值${sum} · 奇偶${odd}:${p.main.length-odd} · 跨度${p.main[p.main.length-1]-p.main[0]}</span>
+      <span class="pick-actions"><button class="btn-ghost btn-sm" onclick='savePick(${JSON.stringify(p.main)},${JSON.stringify(p.sub)})'>收藏</button></span>
+    </div>`;
+  }
+  $('picks').innerHTML = html;
+}
+
+/* ================= 收藏与核对 ================= */
+function storeKey(){ return 'lotto_picks_'+game; }
+function loadSaved(){ try{ return JSON.parse(localStorage.getItem(storeKey()))||[]; }catch(e){ return []; } }
+function savePick(main, sub){
+  const arr = loadSaved();
+  arr.unshift({main, sub, time:new Date().toLocaleString('zh-CN')});
+  localStorage.setItem(storeKey(), JSON.stringify(arr.slice(0,50)));
+  renderSaved();
+}
+function delPick(i){
+  const arr = loadSaved(); arr.splice(i,1);
+  localStorage.setItem(storeKey(), JSON.stringify(arr)); renderSaved();
+}
+function hitCount(pickMain, pickSub, drawMain, drawSub){
+  return [ pickMain.filter(n=>drawMain.includes(n)).length, pickSub.filter(n=>drawSub.includes(n)).length ];
+}
+function prizeTier(g, mh, sh){
+  if(g==='ssq'){
+    if(mh===6&&sh===1) return '一等奖';
+    if(mh===6) return '二等奖';
+    if(mh===5&&sh===1) return '三等奖';
+    if(mh===5||mh===4&&sh===1) return '四等奖';
+    if(mh===4||mh===3&&sh===1) return '五等奖';
+    if(sh===1) return '六等奖';
+  } else {
+    if(mh===5&&sh===2) return '一等奖';
+    if(mh===5&&sh===1) return '二等奖';
+    if(mh===5) return '三等奖';
+    if(mh===4&&sh===2) return '四等奖';
+    if(mh===4&&sh===1) return '五等奖';
+    if(mh===3&&sh===2) return '六等奖';
+    if(mh===4) return '七等奖';
+    if(mh===3&&sh===1||mh===2&&sh===2) return '八等奖';
+    if(mh===3||mh===1&&sh===2||mh===2&&sh===1||mh===0&&sh===2) return '九等奖';
+  }
+  return null;
+}
+function renderSaved(){
+  const cfg = GAMES[game];
+  const arr = loadSaved();
+  if(!arr.length){ $('saved').innerHTML='<div class="empty">暂无收藏，选号后点击"收藏"即可保存到这里。</div>'; return; }
+  const latest = cfg.data[0];
+  $('saved').innerHTML = arr.map((p,i)=>{
+    const [mh,sh] = hitCount(p.main,p.sub,latest[cfg.mainKey],latest[cfg.subKey]);
+    const tier = prizeTier(game,mh,sh);
+    return `<div class="pick-row">
+      ${ballsHTML(p.main,p.sub,true)}
+      <span class="pick-info">${p.time}</span>
+      <span class="tag ${tier?'win':'nowin'}">${mh}+${sh}${tier?' · '+tier:''}</span>
+      <span class="pick-actions"><button class="btn-ghost btn-sm" onclick="delPick(${i})">删除</button></span>
+    </div>`;
+  }).join('');
+}
+
+/* ================= 历史开奖 ================= */
+function renderHistory(){
+  const cfg = GAMES[game];
+  const n = +$('histCount').value;
+  $('history').innerHTML = cfg.data.slice(0, n).map(r=>{
+    const sum = r[cfg.mainKey].reduce((a,b)=>a+b,0);
+    const odd = r[cfg.mainKey].filter(x=>x%2).length;
+    return `<div class="pick-row">
+      <span class="muted" style="min-width:76px">第${r.code}期</span>
+      ${ballsHTML(r[cfg.mainKey], r[cfg.subKey], true)}
+      <span class="pick-info">${r.date} · 和值${sum} · 奇偶${odd}:${r[cfg.mainKey].length-odd}</span>
+    </div>`;
+  }).join('');
+}
+
+/* ================= 统计渲染 ================= */
+function renderHotBars(el, arr, max, cls, topN, asc){
+  const items=[];
+  for(let i=1;i<=max;i++) items.push([i,arr[i]]);
+  items.sort((a,b)=> asc ? a[1]-b[1]||a[0]-b[0] : b[1]-a[1]||a[0]-b[0]);
+  const maxV = Math.max(...items.map(x=>x[1]),1);
+  $(el).innerHTML = items.slice(0,topN).map(([n,v])=>
+    `<div class="hotbar"><span class="num" style="background:var(--${cls})">${pad(n)}</span>
+     <div class="track"><div class="fill" style="width:${(v/maxV*100).toFixed(1)}%;background:var(--${cls})"></div></div>
+     <span class="val">${v} 次</span></div>`).join('');
+}
+function renderOmit(el, arr, max, cls, topN){
+  const items=[];
+  for(let i=1;i<=max;i++) items.push([i,arr[i]]);
+  items.sort((a,b)=> b[1]-a[1]||a[0]-b[0]);
+  const maxV = Math.max(...items.map(x=>x[1]),1);
+  $(el).innerHTML = items.slice(0,topN).map(([n,v])=>
+    `<div class="hotbar"><span class="num" style="background:var(--${cls})">${pad(n)}</span>
+     <div class="track"><div class="fill" style="width:${(v/maxV*100).toFixed(1)}%;background:#c3c7cd"></div></div>
+     <span class="val">遗漏 ${v} 期</span></div>`).join('');
+}
+function renderStats(){
+  const cfg = GAMES[game];
+  const windowN = +$('window').value;
+  $('stat-window-label').textContent = '近 '+windowN+' 期';
+  const {fm, fs} = freqMap(game, windowN);
+  const {om, os} = omission(game);
+  $('hot-main-title').textContent = `热门${cfg.mainName} TOP8（出现次数）`;
+  $('hot-sub-title').textContent = `热门${cfg.subName} TOP5`;
+  $('cold-main-title').textContent = `冷门${cfg.mainName} TOP8`;
+  renderHotBars('hot-main', fm, cfg.mainMax, 'red', 8, false);
+  renderHotBars('hot-sub', fs, cfg.subMax, 'blue', 5, false);
+  renderHotBars('cold-main', fm, cfg.mainMax, 'red', 8, true);
+  $('omit-main-title').textContent = cfg.mainName+' 遗漏 TOP8';
+  $('omit-sub-title').textContent = cfg.subName+' 遗漏 TOP5';
+  renderOmit('omit-main', om, cfg.mainMax, 'red', 8);
+  renderOmit('omit-sub', os, cfg.subMax, 'blue', 5);
+
+  // 属性分布
+  const latest = cfg.data[0];
+  const rows = cfg.data.slice(0, windowN);
+  const avg = k => (rows.reduce((a,r)=>a+k(r),0)/rows.length);
+  const kSum = r => r[cfg.mainKey].reduce((a,b)=>a+b,0);
+  const kOdd = r => r[cfg.mainKey].filter(n=>n%2).length;
+  const kBig = r => r[cfg.mainKey].filter(n=>n>cfg.mainMax/2).length;
+  const kSpan = r => r[cfg.mainKey][r[cfg.mainKey].length-1]-r[cfg.mainKey][0];
+  const cur = latest[cfg.mainKey];
+  $('attr-stats').innerHTML = `
+    <span class="stat-pill">和值：本期 <b>${kSum(latest)}</b> / 均值 ${avg(kSum).toFixed(1)}</span>
+    <span class="stat-pill">奇数：本期 <b>${kOdd(latest)}</b> 个 / 均值 ${avg(kOdd).toFixed(1)}</span>
+    <span class="stat-pill">大号：本期 <b>${kBig(latest)}</b> 个 / 均值 ${avg(kBig).toFixed(1)}</span>
+    <span class="stat-pill">跨度：本期 <b>${kSpan(latest)}</b> / 均值 ${avg(kSpan).toFixed(1)}</span>`;
+}
+
+/* ================= 走势图 ================= */
+function renderTrend(){
+  const cfg = GAMES[game];
+  const N = 30;
+  const rows = cfg.data.slice(0,N).reverse(); // 旧→新
+  // 计算每行每号遗漏
+  const omM = new Array(cfg.mainMax+1).fill(0), omS = new Array(cfg.subMax+1).fill(0);
+  const grid = rows.map(r=>{
+    const rowM=[], rowS=[];
+    for(let i=1;i<=cfg.mainMax;i++){ if(r[cfg.mainKey].includes(i)){ omM[i]=0; rowM.push(-1);} else { omM[i]++; rowM.push(omM[i]); } }
+    for(let i=1;i<=cfg.subMax;i++){ if(r[cfg.subKey].includes(i)){ omS[i]=0; rowS.push(-1);} else { omS[i]++; rowS.push(omS[i]); } }
+    return {code:r.code, rowM, rowS};
+  });
+  let html='<table class="trend"><tr><th>期号</th>';
+  for(let i=1;i<=cfg.mainMax;i++) html+=`<th>${pad(i)}</th>`;
+  html+='<th></th>';
+  for(let i=1;i<=cfg.subMax;i++) html+=`<th>${pad(i)}</th>`;
+  html+='</tr>';
+  grid.reverse().forEach(rw=>{
+    html+=`<tr><td class="muted">${rw.code.slice(-3)}</td>`;
+    rw.rowM.forEach(v=> html+= v===-1?'<td class="hit-r">●</td>':`<td>${v}</td>`);
+    html+='<td></td>';
+    rw.rowS.forEach(v=> html+= v===-1?'<td class="hit-b">●</td>':`<td>${v}</td>`);
+    html+='</tr>';
+  });
+  $('trend').innerHTML = html+'</table>';
+}
+
+/* ================= 回测 ================= */
+function runBacktest(){
+  const cfg = GAMES[game];
+  const mode=$('algo').value, windowN=+$('window').value;
+  const periods=Math.min(cfg.data.length-1, Math.max(10,+$('btPeriods').value||50));
+  const bets=Math.min(20,Math.max(1,+$('btBets').value||5));
+  const dist={};
+  let totalCost=0, hitRows=[];
+  for(let i=periods-1;i>=0;i--){
+    const draw = cfg.data[i];
+    for(let b=0;b<bets;b++){
+      const p = makePick(game, mode, windowN, i+1, null);
+      const [mh,sh] = hitCount(p.main,p.sub,draw[cfg.mainKey],draw[cfg.subKey]);
+      const key = mh+'+'+sh;
+      dist[key]=(dist[key]||0)+1;
+      totalCost += 2;
+      const tier = prizeTier(game,mh,sh);
+      if(tier) hitRows.push({code:draw.code,mh,sh,tier});
+    }
+  }
+  const keys = Object.keys(dist).sort((a,b)=>{
+    const [am,as]=a.split('+').map(Number),[bm,bs]=b.split('+').map(Number);
+    return bm-am||bs-as;
+  });
+  let html=`<p style="margin-bottom:10px" class="muted">回测近 <b>${periods}</b> 期 × 每期 <b>${bets}</b> 注 = 共 <b>${periods*bets}</b> 注，模拟投入 <b>${totalCost}</b> 元（基本投注 2 元/注）。算法：${$('algo').selectedOptions[0].text}</p>
+  <table class="bt-table"><tr><th>命中（主+副）</th><th>次数</th><th>占比</th><th>奖项</th></tr>`;
+  keys.forEach(k=>{
+    const [mh,sh]=k.split('+').map(Number);
+    const tier=prizeTier(game,mh,sh)||'-';
+    html+=`<tr><td>${k}</td><td>${dist[k]}</td><td>${(dist[k]/periods/bets*100).toFixed(2)}%</td><td>${tier}</td></tr>`;
+  });
+  html+='</table>';
+  if(hitRows.length){
+    html+=`<p style="margin:12px 0 6px" class="muted">中奖明细（前 20 条）：</p>`;
+    html+= hitRows.slice(0,20).map(h=>`<span class="stat-pill">第${h.code}期 中${h.mh}+${h.sh} <b>${h.tier}</b></span>`).join('');
+  } else {
+    html+=`<p style="margin-top:12px" class="muted">本次回测未中任何奖项——这正是彩票的真实难度。</p>`;
+  }
+  $('bt-result').innerHTML=html;
+  $('bt-result').classList.remove('empty');
+}
+
+/* ================= 复式 / 胆拖 ================= */
+let compMode = 'fushi'; // fushi | dantuo
+let compSel = { main:{}, sub:{} }; // zone -> {num: state}  state: fushi=1选中; dantuo=1胆 2拖
+function setCompMode(m){
+  compMode = m;
+  $('mode-fushi').classList.toggle('on', m==='fushi');
+  $('mode-dantuo').classList.toggle('on', m==='dantuo');
+  compSel = { main:{}, sub:{} };
+  $('comp-result').innerHTML = '';
+  renderComp();
+}
+function clearComp(){ compSel={main:{},sub:{}}; $('comp-result').innerHTML=''; renderComp(); }
+function clickBall(zone, n){
+  const s = compSel[zone];
+  if(compMode==='fushi'){ s[n] ? delete s[n] : s[n]=1; }
+  else { s[n] = (s[n]||0)+1; if(s[n]>2) delete s[n]; }
+  renderComp();
+}
+function combine(arr, k){
+  if(k<0||k>arr.length) return [];
+  const res=[];
+  (function rec(start, cur){
+    if(cur.length===k){ res.push(cur.slice()); return; }
+    for(let i=start;i<=arr.length-(k-cur.length);i++){ cur.push(arr[i]); rec(i+1,cur); cur.pop(); }
+  })(0,[]);
+  return res;
+}
+function comb(n,k){ if(k<0||k>n) return 0; let r=1; for(let i=0;i<k;i++) r=r*(n-i)/(i+1); return Math.round(r); }
+function compCalc(){
+  const cfg = GAMES[game];
+  const get=(zone,st)=>Object.keys(compSel[zone]).filter(n=>compSel[zone][n]===st).map(Number).sort((a,b)=>a-b);
+  let mainCombos, subCombos, err=null;
+  if(compMode==='fushi'){
+    const m=get('main',1), s=get('sub',1);
+    if(m.length < cfg.mainCount) err = `主区至少选 ${cfg.mainCount} 个（当前 ${m.length} 个）`;
+    else if(s.length < cfg.subCount) err = `副区至少选 ${cfg.subCount} 个（当前 ${s.length} 个）`;
+    else { mainCombos = comb(m.length, cfg.mainCount); subCombos = comb(s.length, cfg.subCount); }
+    return {err, mainCombos:mainCombos||0, subCombos:subCombos||0, mDan:[], mTuo:m, sDan:[], sTuo:s};
+  } else {
+    const md=get('main',1), mt=get('main',2), sd=get('sub',1), st=get('sub',2);
+    if(md.length<1) err='胆拖需至少选 1 个主区胆码（点一下=胆码，点两下=拖码，点三下取消）';
+    else if(md.length>=cfg.mainCount) err=`主区胆码最多 ${cfg.mainCount-1} 个`;
+    else if(mt.length < cfg.mainCount-md.length) err=`主区拖码至少 ${cfg.mainCount-md.length} 个（当前 ${mt.length} 个）`;
+    else if(sd.length>=cfg.subCount) err=`副区胆码最多 ${cfg.subCount-1} 个`;
+    else if(st.length < cfg.subCount-sd.length) err=`副区拖码至少 ${cfg.subCount-sd.length} 个（当前 ${st.length} 个）`;
+    else { mainCombos = comb(mt.length, cfg.mainCount-md.length); subCombos = comb(st.length, cfg.subCount-sd.length); }
+    return {err, mainCombos:mainCombos||0, subCombos:subCombos||0, mDan:md, mTuo:mt, sDan:sd, sTuo:st};
+  }
+}
+function renderComp(){
+  const cfg = GAMES[game];
+  document.querySelectorAll('.mc').forEach(e=>e.textContent=cfg.mainCount);
+  document.querySelectorAll('.sc').forEach(e=>e.textContent=cfg.subCount);
+  $('comp-hint').innerHTML = compMode==='fushi'
+    ? `复式：${cfg.mainName}选超过 ${cfg.mainCount} 个、${cfg.subName}选超过 ${cfg.subCount} 个即构成复式，全部组合投注。`
+    : `胆拖：点一下=<b style="color:#b45309">胆码</b>（每注必含），点两下=<b>拖码</b>（参与组合），点三下取消。`;
+  $('comp-main-label').textContent = `${cfg.mainName}区（1~${cfg.mainMax}）：`;
+  $('comp-sub-label').textContent = `${cfg.subName}区（1~${cfg.subMax}）：`;
+  $('zhuijia-row').style.display = game==='dlt' ? 'block' : 'none';
+  const draw=(el,zone,max,cls)=>{
+    let h='';
+    for(let i=1;i<=max;i++){
+      const st=compSel[zone][i]||0;
+      let c='gb';
+      if(compMode==='fushi'){ if(st===1) c+=` sel ${cls}`; }
+      else { if(st===1) c+=' dan'; else if(st===2) c+=` tuo ${cls}`; }
+      h+=`<span class="${c}" onclick="clickBall('${zone}',${i})">${pad(i)}</span>`;
+    }
+    $(el).innerHTML=h;
+  };
+  draw('grid-main','main',cfg.mainMax,'r');
+  draw('grid-sub','sub',cfg.subMax,'b');
+  const c = compCalc();
+  if(c.err){ $('comp-summary').innerHTML = '👉 '+c.err; return; }
+  const total = c.mainCombos * c.subCombos;
+  const price = (game==='dlt' && $('zhuijia').checked) ? 3 : 2;
+  const label = compMode==='fushi' ? '复式' : '胆拖';
+  $('comp-summary').innerHTML = `${label}共 <b>${total}</b> 注（主区 ${c.mainCombos} × 副区 ${c.subCombos}）× ${price} 元 = <b>${total*price}</b> 元`;
+}
+function genCombos(){
+  const cfg = GAMES[game];
+  const c = compCalc();
+  if(c.err){ $('comp-result').innerHTML = `<div class="empty">${c.err}</div>`; return; }
+  const total = c.mainCombos * c.subCombos;
+  let picks = [];
+  if(total <= 200){
+    const mList = combine(c.mTuo, cfg.mainCount - c.mDan.length);
+    const sList = combine(c.sTuo, cfg.subCount - c.sDan.length);
+    mList.forEach(m=>sList.forEach(s=>{
+      picks.push({main:[...c.mDan,...m].sort((a,b)=>a-b), sub:[...c.sDan,...s].sort((a,b)=>a-b)});
+    }));
+  } else {
+    const seen = new Set();
+    let guard = 0;
+    while(picks.length<20 && guard++<500){
+      const m = [...c.mDan, ...weightedSample((()=>{const w=new Array(cfg.mainMax+1).fill(0);c.mTuo.forEach(n=>w[n]=1);return w;})(), cfg.mainCount-c.mDan.length)].sort((a,b)=>a-b);
+      const s = [...c.sDan, ...weightedSample((()=>{const w=new Array(cfg.subMax+1).fill(0);c.sTuo.forEach(n=>w[n]=1);return w;})(), cfg.subCount-c.sDan.length)].sort((a,b)=>a-b);
+      const key = m.join(',')+'|'+s.join(',');
+      if(!seen.has(key)){ seen.add(key); picks.push({main:m, sub:s}); }
+    }
+  }
+  let html = total>200 ? `<div class="muted" style="padding:8px 0">共 ${total} 注超出展示上限，随机抽取 ${picks.length} 注：</div>` : '';
+  picks.forEach((p,i)=>{
+    html += `<div class="pick-row"><b class="muted">#${i+1}</b> ${ballsHTML(p.main,p.sub)}
+      <span class="pick-actions"><button class="btn-ghost btn-sm" onclick='savePick(${JSON.stringify(p.main)},${JSON.stringify(p.sub)})'>收藏</button></span></div>`;
+  });
+  $('comp-result').innerHTML = html;
+}
+
+/* ================= 初始化 ================= */
+function switchGame(g){
+  game=g;
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  $('tab-'+g).classList.add('active');
+  $('fSumMin').value=''; $('fSumMax').value='';
+  $('picks').innerHTML='';
+  compSel = { main:{}, sub:{} };
+  $('comp-result').innerHTML='';
+  renderAll();
+}
+function renderAll(){
+  const cfg = GAMES[game];
+  const latest = cfg.data[0];
+  $('latest-date').textContent = `第 ${latest.code} 期 · ${latest.date}`;
+  $('latest-balls').innerHTML = ballsHTML(latest[cfg.mainKey], latest[cfg.subKey]);
+  // 下期开奖日
+  const dows=['日','一','二','三','四','五','六'];
+  const now=new Date();
+  for(let d=1;d<=7;d++){
+    const t=new Date(now); t.setDate(now.getDate()+d);
+    if(cfg.drawDays.includes(t.getDay())){
+      $('next-draw').textContent=`下期开奖：${t.getMonth()+1}月${t.getDate()}日（周${dows[t.getDay()]}）`;
+      break;
+    }
+  }
+  readFilters(game);
+  renderHistory();
+  renderStats();
+  renderTrend();
+  renderSaved();
+  renderComp();
+}
+renderAll();
+</script>
+</body>
+</html>
